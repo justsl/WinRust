@@ -1,0 +1,43 @@
+name: WinRust PR verification
+on:
+  push:
+    branches: [codex/windows-verify]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Validate requested commit
+        id: request
+        shell: pwsh
+        run: |
+          $sha = (Get-Content -Raw .github/candidate.txt).Trim()
+          if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a full commit SHA' }
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+          "Testing $sha" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ steps.request.outputs.sha }}
+          path: candidate
+          persist-credentials: false
+      - name: Verify source and line limits
+        working-directory: candidate
+        run: |
+          if ((git rev-parse HEAD) -cne '${{ steps.request.outputs.sha }}') { throw 'Unexpected revision' }
+          python -X utf8 scripts/check-adr-lines.py
+      - name: Check topbar
+        working-directory: candidate
+        run: ./scripts/check.ps1 -p topbar
+      - name: Check rust-settings
+        working-directory: candidate
+        run: ./scripts/check.ps1 -p rust-settings
+
